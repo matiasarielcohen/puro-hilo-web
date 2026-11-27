@@ -97,9 +97,10 @@
     document.querySelectorAll('.pc-price, .hl-product-detail-product-price').forEach(function (el) {
       var cur = (el.textContent || '').trim();
       if (el.dataset.phNew === cur) return;
-      var m = cur.match(/^AR?\s?\$\s?([\d.]+(?:,\d+)?)$/i);
+      var m = cur.match(/^AR?S?\s?\$?\s?([\d.]+(?:,\d+)?)$/i);
       if (!m) return;
-      var orig = parseFloat(m[1].replace(/\./g, '').replace(',', '.'));
+      // "12250.00" (GHL product page: dot = decimals) vs "12.250" (card: dot = thousands, optional ",00")
+      var orig = /^\d+\.\d{1,2}$/.test(m[1]) ? parseFloat(m[1]) : parseFloat(m[1].replace(/\./g, '').replace(',', '.'));
       if (!(orig > 0)) return;
       var fin = 'AR$ ' + Math.round(orig * (1 - OFF)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
       var was = el.previousElementSibling;
