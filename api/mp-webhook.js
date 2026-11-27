@@ -132,7 +132,7 @@ async function handler(req, res) {
     const up = await api(`${GHL}/contacts/upsert`, { method: "POST", headers: ghl, body: {
       locationId: LOCATION, firstName: m.first_name, lastName: m.last_name, email: m.email, phone: m.phone || undefined,
       ...(pickup ? {} : { address1: m.address1, city: m.city, state: m.state, postalCode: m.postal_code, country: "AR" }),
-      tags: pickup ? ["pago-mercadopago", "retiro"] : ["pago-mercadopago"], source: "Mercado Pago",
+      tags: [...(pickup ? ["pago-mercadopago", "retiro"] : ["pago-mercadopago"]), ...(m.channel === "mayorista" ? ["mayorista"] : [])], source: m.channel === "mayorista" ? "Mercado Pago (mayorista)" : "Mercado Pago",
     } });
     const contactId = up.json && up.json.contact && up.json.contact.id;
     if (!up.ok || !contactId) { console.log(`mp-webhook: GHL upsert ${up.status} ${up.txt.slice(0, 200)}`); return send(500, { ok: false, error: "GHL contact failed" }); }

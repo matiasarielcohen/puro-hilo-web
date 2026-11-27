@@ -137,7 +137,7 @@ async function handler(req, res) {
     notification_url: `${base}/api/mp-webhook`,
     statement_descriptor: "PUROHILO",
     metadata: { // flat strings only: Mercado Pago copies metadata to the payment
-      ref, total: String(q.total), subtotal: String(q.subtotal), shipping: String(q.shipping), discount: String(q.discount), coupon: q.coupon, zone: q.zone, delivery: q.delivery, pickup_location: q.pickup_location,
+      ref, total: String(q.total), subtotal: String(q.subtotal), shipping: String(q.shipping), discount: String(q.discount), coupon: q.coupon, zone: q.zone, delivery: q.delivery, pickup_location: q.pickup_location, channel: wholesale ? "mayorista" : "minorista",
       items: q.items.map((i) => `${i.code}|${i.size}|${i.qty}|${i.unit}`).join(";"),
       first_name: q.buyer.first_name, last_name: q.buyer.last_name, email: q.buyer.email, phone: q.buyer.phone,
       address1: q.address.address1, address2: q.address.address2, city: q.address.city, state: q.address.state, postal_code: q.address.postal_code,
