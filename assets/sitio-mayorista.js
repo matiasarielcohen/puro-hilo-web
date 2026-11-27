@@ -1,6 +1,7 @@
 // Puro Hilo MAYORISTA - TODO el sitio (Settings > Custom Code > Footer a nivel sitio/funnel, o en cada pagina clon), entre <script> y </script>.
 // 1) Todo enlace/boton que apunte a purohilo.shop pasa a mayorista.purohilo.shop. 2) Oculta los botones "Comprar" (compra directa que saltea el minimo de 12).
 (function () {
+  if (window.__phMay) return; window.__phMay = 1; // instalacion doble: una sola vez
   var NEW = 'mayorista.purohilo.shop', OFF = 0.15; // OFF = the MAYORISTA coupon (same as OFF in cart-mayorista.js)
   // 3) Home: caja con las reglas mayoristas. 4) Boton "Agregar curva completa" en cada tarjeta (.pc) y en la ficha de producto: suma 1 unidad de cada talle
   //    (en el color elegido) al carrito de GHL (localStorage cart_details_*). CURVAS lo genera build-curvas.js (node build-curvas.js, requiere GHL_PURO_HILO_PIT): no editar a mano.
@@ -74,7 +75,9 @@
       if (b) a.appendChild(b);
     });
     var pb = document.querySelector('.primary-btn'), pm = location.pathname.match(/\/product-details\/product\/([^\/]+)/);
-    if (pb && pm && !document.querySelector('.may-curva[data-pd]')) {
+    var oldPd = document.querySelector('.may-curva[data-pd]');
+    if (oldPd && (!pm || oldPd.getAttribute('data-slug') !== pm[1].toLowerCase())) { oldPd.remove(); oldPd = null; } // navegacion SPA a otro producto: rehacer la caja
+    if (pb && pm && !oldPd) {
       var pre = '';
       [].forEach.call(document.querySelectorAll('.variants-container'), function (x) { var s = x.querySelector('select'); if (s && /^\s*color/i.test(x.textContent || '')) pre = s.value; });
       var pbx = curvaBox(pm[1].toLowerCase(), pre);
@@ -87,7 +90,7 @@
       } catch (e) {}
     });
     document.querySelectorAll('a,button').forEach(function (b) {
-      if (/^\s*comprar\s*$/i.test(b.textContent || '')) b.style.setProperty('display', 'none', 'important');
+      if (/^\s*comprar(\s+ahora)?\s*$/i.test(b.textContent || '')) b.style.setProperty('display', 'none', 'important');
     });
     // 4) Prices on cards (.pc-price) and the product page show the final MAYORISTA price (-15%) with the retail price struck above it.
     //    Original is remembered per element; a re-render by live.js / GHL writes the retail price again, which is detected and redone.
@@ -111,6 +114,7 @@
       if (/^\s*env[ií]o no est[aá] disponible/i.test(a.textContent || '')) a.style.setProperty('display', 'none', 'important');
     });
   }
-  new MutationObserver(fix).observe(document.documentElement, { childList: true, subtree: true });
+  var pend = 0; // varias mutaciones seguidas = una sola pasada
+  new MutationObserver(function () { if (pend) return; pend = setTimeout(function () { pend = 0; fix(); }, 80); }).observe(document.documentElement, { childList: true, subtree: true });
   fix();
 })();
