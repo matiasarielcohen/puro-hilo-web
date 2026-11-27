@@ -11,19 +11,47 @@
 // Env: MP_ACCESS_TOKEN (production), GHL_PIT (coupons only), PUBLIC_BASE_URL (default the Vercel domain),
 //      THANKS_URL / FAILURE_URL (default https://purohilo.shop/checkout), LINK_HOURS (24), ALLOWED_ORIGINS (comma list, default purohilo.shop).
 
-const { shippingFor, priceLines, couponDiscount, newRef } = require("./_shop.js");
+const { shippingFor, priceLines, livePrices, couponDiscount, newRef } = require("./_shop.js");
 const { province } = require("./mg-guia.js").helpers;
 
 const MP = "https://api.mercadopago.com/checkout/preferences";
 const text = (v, max = 120) => String(v === undefined || v === null ? "" : v).replace(/\s+/g, " ").trim().slice(0, max);
 
 function cors(req, res) {
-  const allowed = (process.env.ALLOWED_ORIGINS || "https://purohilo.shop,https://www.purohilo.shop").split(",").map((s) => s.trim());
+  const allowed = (process.env.ALLOWED_ORIGINS || "https://purohilo.shop,https://www.purohilo.shop,https://mayorista.purohilo.shop").split(",").map((s) => s.trim());
   const origin = req.headers.origin || req.headers.Origin;
   if (origin && allowed.includes(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
   res.setHeader("Vary", "Origin");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+}
+
+const WHOLESALE_ORIGIN = "https://mayorista.purohilo.shop", WHOLESALE_COUPON = "MAYORISTA", WHOLESALE_MIN_ARS = 200000;
+const PRECIOS = require("./precios.json");
+const isWholesale = (req) => (req.headers.origin || req.headers.Origin) === WHOLESALE_ORIGIN;
+const fmtArs = (n) => "AR$ " + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+const groupOf = (size) => { const i = String(size).indexOf(" / "); return i < 0 ? "" : String(size).slice(i + 3).trim(); }; // "L / Arena" -> "Arena"; "38" -> ""
+// Wholesale: whole curves only. A curve = every size of one product in one colour (colours count as separate products). Each size in
+// a curve present in the cart must have the same quantity (k curves = k of every size). The MAYORISTA coupon is always applied.
+function wholesaleRules(body) {
+  const by = {};
+  for (const i of body.items || []) {
+    const code = String(i.code || "").toUpperCase(), prod = PRECIOS[code];
+    if (!prod) continue; // unknown code: priceLines rejects it later
+    let size = String(i.size || "").trim();
+    if (!size && i.priceId) size = (prod.priceIds || {})[i.priceId] || "";
+    if (!(size in prod.prices)) continue; // invalid size: priceLines rejects it later
+    const key = code + "|" + groupOf(size), g = by[key] || (by[key] = { code, color: groupOf(size), qty: {} });
+    g.qty[size] = (g.qty[size] || 0) + (Number(i.qty) || 0);
+  }
+  const bad = [];
+  for (const g of Object.values(by)) {
+    const sizes = Object.keys(PRECIOS[g.code].prices).filter((s) => groupOf(s) === g.color);
+    const q = sizes.map((s) => g.qty[s] || 0), k = Math.min(...q);
+    if (k < 1 || q.some((n) => n !== q[0])) bad.push(g.code + (g.color ? " " + g.color : ""));
+  }
+  if (bad.length) throw new Error(`Compra mayorista: se compra por curva completa (1 unidad de cada talle, o múltiplos): ${bad.join(", ")}`);
+  body.coupon = WHOLESALE_COUPON;
 }
 
 const cleanAddress = (a = {}) => ({ address1: text(a.address1, 120), address2: text(a.address2, 60), city: text(a.city, 60), state: text(a.state, 60), postal_code: text(a.postal_code, 10) });
@@ -40,7 +68,7 @@ async function price(body, address, { pit } = {}) {
     if (!prov.known) throw new Error("Eleg\u00ed una provincia");
     ship = shippingFor(prov.name);
   }
-  const { items, subtotal } = priceLines(body.items);
+  const { items, subtotal } = priceLines(body.items, await livePrices(body.items, { pit }));
   let discount = 0, coupon = "";
   const code = text(body.coupon, 40);
   if (code) { const c = await couponDiscount(code, subtotal, { pit }); discount = c.discount; coupon = c.code; }
@@ -67,15 +95,21 @@ async function handler(req, res) {
   let body;
   try { body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {}; } catch { return send(400, { ok: false, error: "body is not JSON" }); }
 
-  if (body.quote_only) { // the checkout page shows the shipping and the total as soon as an address is picked
+  if (body.quote_only) {
+    if (isWholesale(req)) body.coupon = WHOLESALE_COUPON; // the checkout page shows the shipping and the total as soon as an address is picked
     try { const p = await price(body, cleanAddress(body.address), { pit: process.env.GHL_PIT }); return send(200, { ok: true, quote: { subtotal: p.subtotal, discount: p.discount, shipping: p.shipping, zone: p.zone, total: p.total } }); }
     catch (e) { return send(422, { ok: false, error: e.message }); }
   }
   const token = process.env.MP_ACCESS_TOKEN;
   if (!token) return send(500, { ok: false, error: "Pagos no disponibles por el momento" });
 
+  const wholesale = isWholesale(req);
   let q;
-  try { q = await quote(body, { pit: process.env.GHL_PIT }); } catch (e) { return send(422, { ok: false, error: e.message }); }
+  try {
+    if (wholesale) wholesaleRules(body);
+    q = await quote(body, { pit: process.env.GHL_PIT });
+    if (wholesale && q.subtotal - q.discount < WHOLESALE_MIN_ARS) throw new Error(`Compra mayorista: el mínimo es ${fmtArs(WHOLESALE_MIN_ARS)} (tu pedido con descuento: ${fmtArs(q.subtotal - q.discount)})`);
+  } catch (e) { return send(422, { ok: false, error: e.message }); }
   // The page's number is only compared. `base` = the cart after discount, before shipping (GHL's checkout has no shipping rate for
   // some addresses, e.g. Capital Federal from Google's address picker, so its own total cannot be relied on); `total` = old callers.
   const hasBase = body.base !== undefined && body.base !== null && body.base !== "";
@@ -88,7 +122,7 @@ async function handler(req, res) {
 
   const ref = newRef();
   const base = process.env.PUBLIC_BASE_URL || "https://puro-hilo.flujo.com.ar";
-  const thanks = process.env.THANKS_URL || "https://purohilo.shop/checkout"; // GHL's /thank-you redirects to the shop when GHL has no order: the checkout page itself draws the confirmation (src/mp-pay.js)
+  const thanks = wholesale ? WHOLESALE_ORIGIN + "/checkout" : process.env.THANKS_URL || "https://purohilo.shop/checkout"; // GHL's /thank-you redirects to the shop when GHL has no order: the checkout page itself draws the confirmation (src/mp-pay.js)
   const retry = process.env.FAILURE_URL || thanks;
   const okUrl = q.delivery === "pickup" ? thanks + (thanks.includes("?") ? "&" : "?") + "retiro=1" : thanks; // the checkout page words the confirmation for a pickup
   const hours = Number(process.env.LINK_HOURS) || 24; // the link (and its price) stops working after this

@@ -27,6 +27,39 @@ function shippingFor(provincia) {
   return zone ? { zone: zone.name, fee: zone.fee } : { zone: "Resto del pais", fee: REST_FEE };
 }
 
+// Live prices: a price changed in the GHL admin reaches payments within PRICE_TTL_MS. Only the products in the cart are fetched
+// (one GET /products/{id}/price each, cached per product per server instance); if GHL is unreachable, or answers without any price,
+// that product keeps the price from precios.json, so the checkout never goes down because of GHL.
+const PRICE_TTL_MS = Number(process.env.PRICE_TTL_MS) || 60000;
+const priceCache = new Map(); // product id -> { at, prices, priceIds }
+
+async function fetchPrices(id, pit) {
+  const hit = priceCache.get(id);
+  if (hit && Date.now() - hit.at < PRICE_TTL_MS) return hit;
+  const res = await fetch(`${GHL}/products/${id}/price?${new URLSearchParams({ locationId: LOCATION, limit: "100" })}`, {
+    headers: { Authorization: `Bearer ${pit}`, Version: "2021-07-28", Accept: "application/json" }, signal: AbortSignal.timeout(4000),
+  });
+  if (!res.ok) throw new Error(`GHL prices HTTP ${res.status}`);
+  const rows = ((await res.json()).prices || []).filter((p) => !p.deleted && p.amount && p.name);
+  if (!rows.length) throw new Error("GHL returned no prices");
+  const fresh = { at: Date.now(), prices: {}, priceIds: {} };
+  rows.forEach((p) => { fresh.prices[p.name] = p.amount; fresh.priceIds[p._id] = p.name; });
+  priceCache.set(id, fresh);
+  return fresh;
+}
+
+// -> a table shaped like precios.json for the codes in `lines`, with live prices where GHL answered. Never throws.
+async function livePrices(lines, { pit, table = PRECIOS } = {}) {
+  const out = { ...table };
+  if (!pit || !Array.isArray(lines)) return out;
+  const codes = [...new Set(lines.slice(0, MAX_LINES).map((l) => String((l && l.code) || "").trim().toUpperCase()))].filter((c) => table[c]);
+  await Promise.all(codes.map(async (c) => {
+    try { const f = await fetchPrices(table[c].id, pit); out[c] = { ...table[c], prices: f.prices, priceIds: f.priceIds }; }
+    catch (e) { const stale = priceCache.get(table[c].id); console.log(`prices: ${c} from precios.json (${e.message})`); if (stale) out[c] = { ...table[c], prices: stale.prices, priceIds: stale.priceIds }; }
+  }));
+  return out;
+}
+
 // lines: [{ code, size, qty }] (size = the Talle; a GHL price id in `priceId` also works). Throws Error with a customer-safe message.
 function priceLines(lines, table = PRECIOS) {
   if (!Array.isArray(lines) || !lines.length) throw new Error("El carrito est\u00e1 vac\u00edo");
@@ -69,4 +102,4 @@ async function couponDiscount(code, subtotal, { pit, now = new Date() } = {}) {
 
 const newRef = () => `PH${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 5).toUpperCase()}`; // last 10 chars are the MG remito, so they must differ per order
 
-module.exports = { shippingFor, priceLines, couponDiscount, newRef, up, LOCATION, GHL, ZONES };
+module.exports = { shippingFor, priceLines, livePrices, priceCache, couponDiscount, newRef, up, LOCATION, GHL, ZONES };
