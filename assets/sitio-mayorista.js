@@ -1,5 +1,5 @@
 // Puro Hilo MAYORISTA - TODO el sitio (Settings > Custom Code > Footer a nivel sitio/funnel, o en cada pagina clon), entre <script> y </script>.
-// 1) Todo enlace/boton que apunte a purohilo.shop pasa a mayorista.purohilo.shop. 2) Oculta los botones "Comprar" (compra directa que saltea el minimo de 12).
+// 1) Todo enlace/boton que apunte a purohilo.shop pasa a mayorista.purohilo.shop. 2) Oculta los botones "Comprar" (compra directa que saltea las curvas y el minimo).
 (function () {
   if (window.__phMay) return; window.__phMay = 1; // instalacion doble: una sola vez
   var NEW = 'mayorista.purohilo.shop', OFF = 0.15; // OFF = the MAYORISTA coupon (same as OFF in cart-mayorista.js)

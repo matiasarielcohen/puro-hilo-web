@@ -101,8 +101,12 @@ async function handler(req, res) {
   if (!isWholesale(req) && text(body.coupon, 40).toUpperCase() === WHOLESALE_COUPON) return send(422, { ok: false, error: "El cupón no es válido" });
 
   if (body.quote_only) {
-    if (isWholesale(req)) body.coupon = WHOLESALE_COUPON; // the checkout page shows the shipping and the total as soon as an address is picked
-    try { const p = await price(body, cleanAddress(body.address), { pit: process.env.GHL_PIT }); return send(200, { ok: true, quote: { subtotal: p.subtotal, discount: p.discount, shipping: p.shipping, zone: p.zone, total: p.total } }); }
+    try {
+      const ws = isWholesale(req); // the checkout page shows the shipping and the total as soon as an address is picked: same rules as the real payment, so it never quotes what pay would refuse
+      if (ws) wholesaleRules(body);
+      const p = await price(body, cleanAddress(body.address), { pit: process.env.GHL_PIT });
+      if (ws && p.subtotal - p.discount < WHOLESALE_MIN_ARS) throw new Error(`Compra mayorista: el mínimo es ${fmtArs(WHOLESALE_MIN_ARS)} (tu pedido con descuento: ${fmtArs(p.subtotal - p.discount)})`);
+      return send(200, { ok: true, quote: { subtotal: p.subtotal, discount: p.discount, shipping: p.shipping, zone: p.zone, total: p.total } }); }
     catch (e) { return send(422, { ok: false, error: e.message }); }
   }
   const token = process.env.MP_ACCESS_TOKEN;
