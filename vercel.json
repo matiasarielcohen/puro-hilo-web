@@ -12,9 +12,6 @@
     }
   ],
   "functions": {
-    "api/admin-chat.js": {
-      "maxDuration": 60
-    },
     "api/sync-products.js": {
       "maxDuration": 60
     },
