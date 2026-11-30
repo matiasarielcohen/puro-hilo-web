@@ -13,9 +13,10 @@ module.exports = async (req, res) => {
     const fixed = [], skipped = [];
     for (const p of list.filter((x) => !x.slug)) {
       const code = String(p.name || "").trim().split(/\s+/).pop().toLowerCase().replace(/[^a-z0-9-]/g, "");
-      if (!code || taken.has(code)) { skipped.push(p.name); continue; }
-      await call("PUT", `/products/${p._id}`, { body: { locationId: LOCATION, name: p.name, productType: p.productType || "PHYSICAL", slug: code } });
-      taken.add(code); fixed.push(code);
+      if (!code) { skipped.push(p.name); continue; }
+      let slug = code; for (let n = 2; taken.has(slug); n++) slug = `${code}-${n}`; // same code on two products: second gets -2
+      await call("PUT", `/products/${p._id}`, { body: { locationId: LOCATION, name: p.name, productType: p.productType || "PHYSICAL", slug } });
+      taken.add(slug); fixed.push(slug);
     }
     res.status(200).json({ ok: true, total: list.length, fixed: fixed.length, slugs: fixed, skipped });
   } catch (e) {
