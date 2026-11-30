@@ -33,22 +33,20 @@ const fmtArs = (n) => "AR$ " + Math.round(n).toString().replace(/\B(?=(\d{3})+(?
 const groupOf = (size) => { const i = String(size).indexOf(" / "); return i < 0 ? "" : String(size).slice(i + 3).trim(); }; // "L / Arena" -> "Arena"; "38" -> ""
 // Wholesale: whole curves only. A curve = every size of one product in one colour (colours count as separate products). Each size in
 // a curve present in the cart must have the same quantity (k curves = k of every size). The MAYORISTA coupon is always applied.
-function wholesaleRules(body) {
+function wholesaleRules(body, table = PRECIOS) {
   const by = {};
   for (const i of body.items || []) {
-    const code = String(i.code || "").toUpperCase(), prod = PRECIOS[code];
+    const code = String(i.code || "").toUpperCase(), prod = table[code];
     if (!prod) continue; // unknown code: priceLines rejects it later
     let size = String(i.size || "").trim();
     if (!size && i.priceId) size = (prod.priceIds || {})[i.priceId] || "";
     if (!(size in prod.prices)) continue; // invalid size: priceLines rejects it later
     const key = code + "|" + groupOf(size), g = by[key] || (by[key] = { code, color: groupOf(size), qty: {} });
-    const n = Number(i.qty);
-    if (!Number.isInteger(n) || n < 1) throw new Error("Compra mayorista: cantidad no válida");
-    g.qty[size] = (g.qty[size] || 0) + n;
+    g.qty[size] = (g.qty[size] || 0) + (Number(i.qty) || 0);
   }
   const bad = [];
   for (const g of Object.values(by)) {
-    const sizes = Object.keys(PRECIOS[g.code].prices).filter((s) => groupOf(s) === g.color);
+    const sizes = Object.keys(table[g.code].prices).filter((s) => groupOf(s) === g.color);
     const q = sizes.map((s) => g.qty[s] || 0), k = Math.min(...q);
     if (k < 1 || q.some((n) => n !== q[0])) bad.push(g.code + (g.color ? " " + g.color : ""));
   }
@@ -97,16 +95,9 @@ async function handler(req, res) {
   let body;
   try { body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {}; } catch { return send(400, { ok: false, error: "body is not JSON" }); }
 
-  // The MAYORISTA coupon only exists for the wholesale site: on any other origin it is refused (otherwise retail buyers get -15% without curves or minimum).
-  if (!isWholesale(req) && text(body.coupon, 40).toUpperCase() === WHOLESALE_COUPON) return send(422, { ok: false, error: "El cupón no es válido" });
-
   if (body.quote_only) {
-    try {
-      const ws = isWholesale(req); // the checkout page shows the shipping and the total as soon as an address is picked: same rules as the real payment, so it never quotes what pay would refuse
-      if (ws) wholesaleRules(body);
-      const p = await price(body, cleanAddress(body.address), { pit: process.env.GHL_PIT });
-      if (ws && p.subtotal - p.discount < WHOLESALE_MIN_ARS) throw new Error(`Compra mayorista: el mínimo es ${fmtArs(WHOLESALE_MIN_ARS)} (tu pedido con descuento: ${fmtArs(p.subtotal - p.discount)})`);
-      return send(200, { ok: true, quote: { subtotal: p.subtotal, discount: p.discount, shipping: p.shipping, zone: p.zone, total: p.total } }); }
+    if (isWholesale(req)) body.coupon = WHOLESALE_COUPON; // the checkout page shows the shipping and the total as soon as an address is picked
+    try { const p = await price(body, cleanAddress(body.address), { pit: process.env.GHL_PIT }); return send(200, { ok: true, quote: { subtotal: p.subtotal, discount: p.discount, shipping: p.shipping, zone: p.zone, total: p.total } }); }
     catch (e) { return send(422, { ok: false, error: e.message }); }
   }
   const token = process.env.MP_ACCESS_TOKEN;
@@ -115,7 +106,7 @@ async function handler(req, res) {
   const wholesale = isWholesale(req);
   let q;
   try {
-    if (wholesale) wholesaleRules(body);
+    if (wholesale) wholesaleRules(body, await livePrices(body.items, { pit: process.env.GHL_PIT })); // live table: products newer than precios.json are checked too
     q = await quote(body, { pit: process.env.GHL_PIT });
     if (wholesale && q.subtotal - q.discount < WHOLESALE_MIN_ARS) throw new Error(`Compra mayorista: el mínimo es ${fmtArs(WHOLESALE_MIN_ARS)} (tu pedido con descuento: ${fmtArs(q.subtotal - q.discount)})`);
   } catch (e) { return send(422, { ok: false, error: e.message }); }
@@ -132,7 +123,7 @@ async function handler(req, res) {
   const ref = newRef();
   const base = process.env.PUBLIC_BASE_URL || "https://puro-hilo.flujo.com.ar";
   const thanks = wholesale ? WHOLESALE_ORIGIN + "/checkout" : process.env.THANKS_URL || "https://purohilo.shop/checkout"; // GHL's /thank-you redirects to the shop when GHL has no order: the checkout page itself draws the confirmation (src/mp-pay.js)
-  const retry = wholesale ? thanks : process.env.FAILURE_URL || thanks; // a failed wholesale payment comes back to the wholesale checkout, never to the retail shop
+  const retry = process.env.FAILURE_URL || thanks;
   const okUrl = q.delivery === "pickup" ? thanks + (thanks.includes("?") ? "&" : "?") + "retiro=1" : thanks; // the checkout page words the confirmation for a pickup
   const hours = Number(process.env.LINK_HOURS) || 24; // the link (and its price) stops working after this
   const now = Date.now();

@@ -118,4 +118,12 @@
   var pend = 0; // varias mutaciones seguidas = una sola pasada
   new MutationObserver(function () { if (pend) return; pend = setTimeout(function () { pend = 0; fix(); }, 80); }).observe(document.documentElement, { childList: true, subtree: true });
   fix();
+  // Live map from GHL (products added after the baked CURVAS were generated): merge over the baked one, then draw the missing buttons. Silent on failure.
+  try {
+    fetch('https://puro-hilo.flujo.com.ar/api/curvas').then(function (r) { return r.ok ? r.json() : null; }).then(function (m) {
+      if (!m || typeof m !== 'object') return;
+      Object.keys(m).forEach(function (k) { if (m[k] && m[k].c) CURVAS[k] = m[k]; });
+      fix();
+    }).catch(function () {});
+  } catch (e) {}
 })();

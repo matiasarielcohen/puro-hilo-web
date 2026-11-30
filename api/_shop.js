@@ -48,11 +48,44 @@ async function fetchPrices(id, pit) {
   return fresh;
 }
 
+// Products created in GHL after precios.json was generated: slug -> { id, name } from the live product list (cached 5 min per instance).
+const CATALOG_TTL_MS = 5 * 60000;
+let catalog = { at: 0, bySlug: null };
+async function liveCatalog(pit) {
+  if (catalog.bySlug && Date.now() - catalog.at < CATALOG_TTL_MS) return catalog.bySlug;
+  const bySlug = {};
+  for (let offset = 0; offset < 2000; offset += 100) {
+    const res = await fetch(`${GHL}/products/?${new URLSearchParams({ locationId: LOCATION, limit: "100", offset: String(offset) })}`, {
+      headers: { Authorization: `Bearer ${pit}`, Version: "2021-07-28", Accept: "application/json" }, signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) throw new Error(`GHL products HTTP ${res.status}`);
+    const page = (await res.json()).products || [];
+    page.forEach((p) => { if (p.slug) bySlug[String(p.slug).toUpperCase()] = { id: p._id, name: p.name }; });
+    if (page.length < 100) break;
+  }
+  catalog = { at: Date.now(), bySlug };
+  return bySlug;
+}
+
 // -> a table shaped like precios.json for the codes in `lines`, with live prices where GHL answered. Never throws.
+// A code missing from precios.json is looked up live in GHL (same entry shape); if GHL does not know it either it stays unknown.
 async function livePrices(lines, { pit, table = PRECIOS } = {}) {
   const out = { ...table };
-  if (!pit || !Array.isArray(lines)) return out;
-  const codes = [...new Set(lines.slice(0, MAX_LINES).map((l) => String((l && l.code) || "").trim().toUpperCase()))].filter((c) => table[c]);
+  const lpit = process.env.GHL_PURO_HILO_PIT || pit; // the shop's own token first for live lookups: GHL_PIT may be another account
+  if (!Array.isArray(lines)) return out;
+  const wanted = [...new Set(lines.slice(0, MAX_LINES).map((l) => String((l && l.code) || "").trim().toUpperCase()))].filter((c) => /^[A-Z0-9_-]{1,60}$/.test(c));
+  const unknown = wanted.filter((c) => !table[c]);
+  if (unknown.length && lpit) {
+    try {
+      const cat = await liveCatalog(lpit);
+      await Promise.all(unknown.filter((c) => cat[c]).map(async (c) => {
+        try { const f = await fetchPrices(cat[c].id, lpit); out[c] = { id: cat[c].id, name: cat[c].name, prices: f.prices, priceIds: f.priceIds }; }
+        catch (e) { console.log(`prices: ${c} not resolved live (${e.message})`); }
+      }));
+    } catch (e) { console.log(`prices: live catalog unavailable (${e.message})`); }
+  }
+  if (!pit) return out;
+  const codes = wanted.filter((c) => table[c]);
   await Promise.all(codes.map(async (c) => {
     try { const f = await fetchPrices(table[c].id, pit); out[c] = { ...table[c], prices: f.prices, priceIds: f.priceIds }; }
     catch (e) { const stale = priceCache.get(table[c].id); console.log(`prices: ${c} from precios.json (${e.message})`); if (stale) out[c] = { ...table[c], prices: stale.prices, priceIds: stale.priceIds }; }

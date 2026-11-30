@@ -1021,12 +1021,12 @@ background:var(--ink);border:2px solid var(--gold-line);box-shadow:0 6px 20px rg
   var grid = document.querySelector('.ph-catalog .ph-pgrid');  // the shop; on the home page the first 8 products of the shop
   var grids = document.querySelectorAll('.ph-pgrid');
   if (!grids.length || !window.fetch) return;
-  var KINDS = [['Camisa', 'camisas'], ['Jean', 'jeans'], ['Pantalon', 'pantalones'], ['Jogger', 'joggers'], ['Short', 'shorts'], ['Blusa', 'blusas'], ['Top', 'blusas']];
-  var BRAND = /^(.*?)\s*\b(Camisa|Jean|Pantalon|Jogger|Short|Blusa|Top)\b/;
+  var KINDS = [['Camisa', 'camisas'], ['Jean', 'jeans'], ['Pantalon', 'pantalones'], ['Jogger', 'joggers'], ['Short', 'shorts'], ['Blusa', 'blusas'], ['Top', 'blusas'], ['Pollera', 'polleras'], ['Remera', 'remeras']];
+  var BRAND = /^(.*?)\s*\b(Camisa|Jean|Pantalon|Jogger|Short|Blusa|Top|Pollera|Remera)\b/;
   function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
   function classify(name) {
-    var g = / de Mujer/.test(name) ? 'mujer' : / de Hombre/.test(name) ? 'hombre' : '';
+    var g = / de Mujer/.test(name) ? 'mujer' : / de Hombre/.test(name) ? 'hombre' : / de Ni[n&#241;][oa]/.test(name) ? 'ninos' : '';
     var t = '';
     KINDS.some(function (k) { if (new RegExp('\\b' + k[0] + '\\b').test(name)) { t = k[1]; return true; } });
     var m = BRAND.exec(name);
@@ -1047,9 +1047,20 @@ background:var(--ink);border:2px solid var(--gold-line);box-shadow:0 6px 20px rg
     return out;
   }
   // GHL's public store endpoint (no token, CORS open): the same one its own store pages use
-  fetch('https://backend.leadconnectorhq.com/products/public/?locationId=MvmUL33EtUoUyH184hmv&limit=200').then(function (r) { return r.ok ? r.json() : Promise.reject(); }).then(function (d) {
-    var list = shopOrder((d.products || []).filter(function (p) { return p.slug && p.isAvailable !== false; }).map(function (p) {
-      return { n: p.name, s: p.slug, i: p.image || '', p: p.amount > 0 ? p.amount : null };
+  // the public feed pages at 100 (GHL caps it); read every page so products beyond the first 200 are never dropped
+  function feed(off, acc) {
+    return fetch('https://backend.leadconnectorhq.com/products/public/?locationId=MvmUL33EtUoUyH184hmv&limit=100&offset=' + off).then(function (r) { return r.ok ? r.json() : Promise.reject(); }).then(function (d) {
+      var ps = d.products || [];
+      acc = acc.concat(ps);
+      return ps.length >= 100 && off < 2000 ? feed(off + ps.length, acc) : acc;
+    });
+  }
+  // a product GHL has not given a slug yet (new imports) still shows: its slug is the product code, which /api/sync-products writes back to GHL
+  function slugOf(p) { return p.slug || (p.name.split(' ').pop() || '').toLowerCase(); }
+  feed(0, []).then(function (all0) {
+    var seen = {}, d = { products: all0.filter(function (p) { return !seen[p._id] && (seen[p._id] = 1); }) };
+    var list = shopOrder((d.products || []).filter(function (p) { return p.name && p.isAvailable !== false; }).map(function (p) {
+      return { n: p.name, s: slugOf(p), i: p.image || '', p: p.amount > 0 ? p.amount : null };
     }));
     if (!list.length) return;
     // the home grid mirrors the first 8 products of the shop (the feed is written in shop order); the shop shows them all

@@ -11,6 +11,23 @@
       "destination": "/carrito"
     }
   ],
+  "functions": {
+    "api/admin-chat.js": {
+      "maxDuration": 60
+    },
+    "api/sync-products.js": {
+      "maxDuration": 60
+    },
+    "api/curvas.js": {
+      "maxDuration": 60
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/sync-products",
+      "schedule": "0 6 * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",
