@@ -125,7 +125,7 @@ function productBody(p) {
 
 const rid = () => Math.random().toString(36).slice(2, 13);
 
-async function createProduct({ name, description, price, sizes, image_url, in_store = true }) {
+async function createProduct({ name, description, price, sizes, colors, image_url, in_store = true }) {
   name = String(name || "").trim();
   if (name.length < 3 || name.length > 200) throw new Error("Nombre inválido");
   price = Number(price);
@@ -137,12 +137,19 @@ async function createProduct({ name, description, price, sizes, image_url, in_st
   if (slug.length < 3) throw new Error("El nombre debe terminar con el codigo del producto (ej. ... SOK-261M)");
   const body = { name, slug, locationId: LOCATION, productType: "PHYSICAL", description: description ? String(description).replace(/[<>]/g, "").split("\n").filter(Boolean).map((l) => `<p>${l}</p>`).join("") : "",
     image: image_url || "", availableInStore: !!in_store, variants: options.length ? [{ id: rid(), name: "Talle", options }] : [] };
+  // 2+ colours (and at least one size) -> second variant "Color"; one price per Talle x Color named "Talle / Color" (same as existing products)
+  const colorList = [...new Set((Array.isArray(colors) ? colors : []).map((s) => String(s).trim()).filter(Boolean))].slice(0, 30);
+  const colorOptions = colorList.length >= 2 && options.length ? colorList.map((n) => ({ id: rid(), name: n })) : [];
+  if (colorOptions.length) body.variants.push({ id: rid(), name: "Color", options: colorOptions });
+  // the product detail page renders the photo from `medias` (not `image`): without a featured entry it shows GHL's placeholder
+  if (image_url) body.medias = [{ id: rid(), title: name.slice(0, 80), url: image_url, type: "image", isFeatured: true, priceIds: [] }];
   const created = await call("POST", "/products/", { body });
   const id = created._id || (created.product && created.product._id);
   if (!id) throw new Error("GHL no devolvió el id del producto");
   try {
     const mk = (n, optionIds) => call("POST", `/products/${id}/price`, { body: { name: n, type: "one_time", currency: "ARS", amount: price, locationId: LOCATION, variantOptionIds: optionIds, product: id } });
-    if (options.length) for (const o of options) await mk(o.name, [o.id]);
+    if (colorOptions.length) { for (const o of options) for (const c of colorOptions) await mk(`${o.name} / ${c.name}`, [o.id, c.id]); }
+    else if (options.length) for (const o of options) await mk(o.name, [o.id]);
     else await mk("Precio", []);
   } catch (e) {
     await call("DELETE", `/products/${id}`, { query: { locationId: LOCATION } }).catch(() => {}); // no half-made products
@@ -167,7 +174,17 @@ async function uploadImage({ filename, mime, buffer }) {
   form.append("name", filename);
   const j = await call("POST", "/medias/upload-file", { form });
   if (!j.url) throw new Error("GHL no devolvio la URL de la imagen");
-  return { url: j.url, fileId: j.fileId };
+  // The product detail page only renders assets.cdn.filesafe.space/<media path>; files.leadconnectorhq.com URLs show the placeholder.
+  return { url: (await filesafeUrl(j.fileId, filename)) || j.url, fileId: j.fileId };
 }
 
-module.exports = { LOCATION, listProducts, searchProducts, describe, setPrice, setImage, createProduct, deleteProduct, uploadImage, getProduct, getPrices, bust, call };
+async function filesafeUrl(fileId, filename) {
+  if (!fileId) return "";
+  try {
+    const j = await call("GET", "/medias/files", { query: { altType: "location", altId: LOCATION, type: "file", query: filename, limit: "20", sortBy: "createdAt", sortOrder: "desc" } });
+    const f = (j.files || []).find((x) => x._id === fileId);
+    return f && f.path ? `https://assets.cdn.filesafe.space/${f.path}` : "";
+  } catch (e) { console.error("[ghl] filesafeUrl:", e.message); return ""; }
+}
+
+module.exports = { LOCATION, listProducts, searchProducts, describe, setPrice, setImage, createProduct, deleteProduct, uploadImage, filesafeUrl, getProduct, getPrices, bust, call };
