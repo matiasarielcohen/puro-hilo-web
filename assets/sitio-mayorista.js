@@ -97,7 +97,7 @@
     });
     // 4) Prices on cards (.pc-price) and the product page show the final MAYORISTA price (-15%) with the retail price struck above it.
     //    Original is remembered per element; a re-render by live.js / GHL writes the retail price again, which is detected and redone.
-    document.querySelectorAll('.pc-price, .hl-product-detail-product-price, .cart-subtotal p:last-child, .total-amount, .item-amount-wrapper').forEach(function (el) {
+    document.querySelectorAll('.pc-price, .hl-product-detail-product-price, .cart-subtotal p:last-child, .total-amount').forEach(function (el) {
       var cur = (el.textContent || '').trim();
       if (el.dataset.phNew === cur) return;
       var m = cur.match(/^AR?S?\s?\$?\s?([\d.]+(?:,\d+)?)$/i);
