@@ -1021,12 +1021,12 @@ background:var(--ink);border:2px solid var(--gold-line);box-shadow:0 6px 20px rg
   var grid = document.querySelector('.ph-catalog .ph-pgrid');  // the shop; on the home page the first 8 products of the shop
   var grids = document.querySelectorAll('.ph-pgrid');
   if (!grids.length || !window.fetch) return;
-  var KINDS = [['Camisa', 'camisas'], ['Jean', 'jeans'], ['Pantalon', 'pantalones'], ['Jogger', 'joggers'], ['Short', 'shorts'], ['Blusa', 'blusas'], ['Top', 'blusas'], ['Pollera', 'polleras'], ['Remera', 'remeras']];
-  var BRAND = /^(.*?)\s*\b(Camisa|Jean|Pantalon|Jogger|Short|Blusa|Top|Pollera|Remera)\b/;
+  var KINDS = [['Camisa', 'camisas'], ['Jean', 'jeans'], ['Pantalon', 'pantalones'], ['Jogger', 'joggers'], ['Short', 'shorts'], ['Blusa', 'blusas'], ['Top', 'blusas'], ['Pollera', 'polleras'], ['Remera', 'remeras'], ['Musculosa', 'musculosas'], ['Conjunto', 'conjuntos']];
+  var BRAND = /^(.*?)\s*\b(Camisa|Jean|Pantalon|Jogger|Short|Blusa|Top|Pollera|Remera|Musculosa|Conjunto)\b/;
   function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
   function classify(name) {
-    var g = / de Mujer/.test(name) ? 'mujer' : / de Hombre/.test(name) ? 'hombre' : / de Ni[n&#241;][oa]/.test(name) ? 'ninos' : '';
+    var g = / de Mujer/.test(name) ? 'mujer' : / de Hombre/.test(name) ? 'hombre' : / de (Ni[n&#241;][oa]|Bebe)/.test(name) ? 'ninos' : '';
     var t = '';
     KINDS.some(function (k) { if (new RegExp('\\b' + k[0] + '\\b').test(name)) { t = k[1]; return true; } });
     var m = BRAND.exec(name);

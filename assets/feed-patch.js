@@ -24,4 +24,8 @@
       return new Response(JSON.stringify({ products: ps, total: ps.length }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }).catch(function () { return orig(input, init); });
   };
+
+  // newer categories (polleras, remeras, kids...) need extra filter chips the inline catalog script does not know
+  function chips() { try { var s = document.createElement('script'); s.src = 'https://puro-hilo.flujo.com.ar/assets/filters-extra.js'; s.async = true; document.head.appendChild(s); } catch (e) {} }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', chips); else chips();
 })();
