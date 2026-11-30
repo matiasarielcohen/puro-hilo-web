@@ -6,8 +6,9 @@
     if (window.__phFilters) return; window.__phFilters = 1;
     var KINDS = [['Camisa', 'camisas'], ['Jean', 'jeans'], ['Pantalon', 'pantalones'], ['Jogger', 'joggers'], ['Short', 'shorts'], ['Blusa', 'blusas'], ['Top', 'blusas'],
       ['Pollera', 'polleras'], ['Remera', 'remeras'], ['Musculosa', 'musculosas'], ['Conjunto', 'conjuntos']];
-    var GENDER_EXTRA = [['ninos', 'Ninos']];
-    var TYPE_EXTRA = [['polleras', 'Polleras'], ['remeras', 'Remeras'], ['musculosas', 'Musculosas'], ['conjuntos', 'Conjuntos bebe']];
+    var GENDER_EXTRA = []; /* trimmed 2026-11-30: only the main chips stay (see trim()) */
+    var TYPE_EXTRA = [];
+    var DROP = ['joggers', 'ninos', 'polleras', 'remeras', 'musculosas', 'conjuntos'], BRANDS_KEEP = ['redox', 'salvaje', 'silver board', 'flower 21', 'cool baby'];
     function nameOf(c) { var n = c.querySelector('.pc-name'), k = c.querySelector('.pc-code'); return ((n ? n.textContent : '') + ' ' + (k ? k.textContent : '')).trim(); }
     function gOf(n) { return / de Mujer/.test(n) ? 'mujer' : / de Hombre/.test(n) ? 'hombre' : / de (Ni[nñ][oa]|Beb[eé])/.test(n) ? 'ninos' : ''; }
     function tOf(n) { var t = ''; KINDS.some(function (k) { if (new RegExp('\\b' + k[0] + '\\b').test(n)) { t = k[1]; return true; } }); return t; }
@@ -46,6 +47,13 @@
           var k = (a.getAttribute('href') || '').slice(3), n = cards.length;
           if (k !== 'todos') n = count((k === 'mujer' || k === 'hombre' || k === 'ninos') ? 'g' : 't', k);
           var sm = a.querySelector('small'); if (sm && sm.textContent !== String(n)) sm.textContent = n;
+        });
+        // trim: hide minor category chips and every brand chip past the whitelisted brands (also drops junk chips built from long product names)
+        if (!document.querySelector('style[data-ph-trim]')) { var ts = document.createElement('style'); ts.setAttribute('data-ph-trim', '1'); ts.textContent = '.pf a.ph-hide{display:none!important}'; document.head.appendChild(ts); }
+        [].forEach.call(pf.querySelectorAll('.pf-row:not(.pf-brands) a'), function (a) { if (DROP.indexOf((a.getAttribute('href') || '').slice(3)) > -1) a.classList.add('ph-hide'); });
+        [].forEach.call(pf.querySelectorAll('.pf-brands a'), function (a) {
+          var lab = (a.childNodes[0] ? a.childNodes[0].textContent : a.textContent).trim().toLowerCase();
+          a.classList.toggle('ph-hide', BRANDS_KEEP.indexOf(lab) < 0);
         });
         if (!run.hashed && location.hash && /^#f-/.test(location.hash) && document.querySelector(location.hash)) { run.hashed = 1; var h = location.hash; location.hash = ''; location.hash = h; }
       } catch (e) {}
