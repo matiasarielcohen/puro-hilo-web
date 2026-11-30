@@ -161,9 +161,35 @@ async function createProduct({ name, description, price, sizes, colors, image_ur
 
 async function deleteProduct(productId) {
   const p = await getProduct(productId);
+  const urls = new Set([p.image, ...(Array.isArray(p.medias) ? p.medias.map((m) => m.url) : [])].filter(Boolean));
   await call("DELETE", `/products/${productId}`, { query: { locationId: LOCATION } });
   bust();
-  return { deleted: true, product_id: productId, name: p.name };
+  const photos = await deleteOwnPhotos(urls, productId); // the product's own photo file must not stay in the media library
+  return { deleted: true, product_id: productId, name: p.name, photos_deleted: photos };
+}
+
+// Deletes the media-library files behind a deleted product's photo URLs, unless another product still uses the same file.
+async function deleteOwnPhotos(urls, deletedId) {
+  let n = 0;
+  try {
+    const wanted = new Map(); // media path -> url, only files in this location's media library
+    for (const u of urls) { const m = String(u).match(/assets\.cdn\.filesafe\.space\/(.+)$/); if (m && m[1].startsWith(LOCATION + "/media/")) wanted.set(m[1], u); }
+    if (!wanted.size) return 0;
+    const others = (await listProducts(true)).filter((x) => x._id !== deletedId);
+    const inUse = (u) => others.some((x) => x.image === u);
+    for (let off = 0; off < 2000 && wanted.size; off += 100) {
+      const j = await call("GET", "/medias/files", { query: { altType: "location", altId: LOCATION, type: "file", limit: "100", offset: String(off), sortBy: "createdAt", sortOrder: "desc" } });
+      const files = j.files || [];
+      for (const f of files) {
+        if (f.path && wanted.has(f.path)) {
+          if (!inUse(wanted.get(f.path))) { await call("DELETE", `/medias/${f._id}`, { query: { altType: "location", altId: LOCATION } }); n++; }
+          wanted.delete(f.path);
+        }
+      }
+      if (files.length < 100) break;
+    }
+  } catch (e) { console.error("[ghl] deleteOwnPhotos:", e.message); }
+  return n;
 }
 
 // ---- media ----
