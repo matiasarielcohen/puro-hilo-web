@@ -27,7 +27,7 @@
     cart.products = cart.products || [];
     rows.forEach(function (r) {
       var ex = cart.products.filter(function (p) { return p.slug === slug && p.selectedPrice && p.selectedPrice._id === r[0]; })[0];
-      if (ex) { ex.quantity = (Number(ex.quantity) || 0) + 1; return; }
+      if (ex) { ex.quantity = (Number(ex.quantity) || 0) + 1; ex.disableMinusButton = false; return; } // GHL guardo disableMinusButton:true cuando valia 1; sin esto el "-" queda muerto
       cart.products.push({ _id: d.i, name: d.n, selectedProductImage: d.m ? IMG + d.m : '', quantity: 1, buyNowQuantity: 1, showName: true, slug: slug,
         selectedPrice: { _id: r[0], name: color ? r[1] + ' / ' + color : r[1], type: 'one_time', currency: 'ARS', amount: r[2], variantOptionIds: r[3], trackInventory: false, shippingOptions: { weight: { value: r[4], unit: 'kg' } } } });
     });
@@ -59,6 +59,9 @@
   var BOX = '<span class="eyebrow">Compra mayorista</span>' + (OFF * 100) + '% de descuento en todo, con el cupón <b>MAYORISTA</b> en el pago.<br>' +
     'Se compra por <b>curva completa</b>: 1 unidad de cada talle de un producto (cada color cuenta como un producto distinto). Podés llevar varias curvas: 2 curvas = 2 de cada talle.<br>' +
     'Compra mínima: <b>AR$ 200.000</b> (con el descuento, sin envío).';
+  // Carritos viejos: lineas con cantidad > 1 que quedaron con el "-" bloqueado
+  try { var ck = cartKey(), cc = JSON.parse(localStorage.getItem(ck) || 'null'), ch = 0;
+    if (cc && cc.products) { cc.products.forEach(function (p) { if (p.disableMinusButton && Number(p.quantity) > 1) { p.disableMinusButton = false; ch = 1; } }); if (ch) localStorage.setItem(ck, JSON.stringify(cc)); } } catch (e) {}
   function fix() {
     // 3) Home: caja de reglas, una sola vez, antes del bloque de destacados (o despues del hero)
     if (/^\/(home)?\/?$/.test(location.pathname) && !document.getElementById('may-box-home')) {
@@ -94,7 +97,7 @@
     });
     // 4) Prices on cards (.pc-price) and the product page show the final MAYORISTA price (-15%) with the retail price struck above it.
     //    Original is remembered per element; a re-render by live.js / GHL writes the retail price again, which is detected and redone.
-    document.querySelectorAll('.pc-price, .hl-product-detail-product-price').forEach(function (el) {
+    document.querySelectorAll('.pc-price, .hl-product-detail-product-price, .cart-subtotal p:last-child, .total-amount, .item-amount-wrapper').forEach(function (el) {
       var cur = (el.textContent || '').trim();
       if (el.dataset.phNew === cur) return;
       var m = cur.match(/^AR?S?\s?\$?\s?([\d.]+(?:,\d+)?)$/i);
