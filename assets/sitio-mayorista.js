@@ -93,7 +93,12 @@
       } catch (e) {}
     });
     document.querySelectorAll('a,button').forEach(function (b) {
-      if (/^\s*comprar(\s+ahora)?\s*$/i.test(b.textContent || '')) b.style.setProperty('display', 'none', 'important');
+      // Compra por talle suelta: "Comprar" y "Añadir al carrito" (solo queda "Agregar curva completa")
+      if (/^\s*(comprar(\s+ahora)?|a[ñn]adir al carrito)\s*$/i.test(b.textContent || '')) b.style.setProperty('display', 'none', 'important');
+    });
+    // Selector de talle suelto de la ficha de producto (la curva ya trae todos los talles)
+    document.querySelectorAll('.variants-container').forEach(function (x) {
+      if (/^\s*talle/i.test(x.textContent || '')) x.style.setProperty('display', 'none', 'important');
     });
     // 4) Prices on cards (.pc-price) and the product page show the final MAYORISTA price (-15%) with the retail price struck above it.
     //    Original is remembered per element; a re-render by live.js / GHL writes the retail price again, which is detected and redone.
